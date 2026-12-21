@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import axios from 'axios';
 import Documents from './Documents';
 
@@ -13,38 +13,72 @@ import {
   ArrowUp,
   LoaderCircle,
   CheckCircle,
-  ExternalLink
+  ExternalLink,
+  Bot,
+  User,
+  Paperclip
 } from 'lucide-react';
 
 import './App.css';
 
 function App() {
   const [question, setQuestion] = useState('');
-  const [response, setResponse] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [activePage, setActivePage] = useState('investigation');
+  const [messages, setMessages] = useState([]);
+
+  const messagesEndRef = useRef(null);
+
+  // Automatically scroll to the latest message
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'end'
+    });
+  }, [messages, loading, activePage]);
 
   // Send question to Django backend
-  const handleInvestigate = async () => {
-    if (!question.trim()) {
-      setError('Please enter a question.');
+  const handleInvestigate = async (customQuestion) => {
+    const currentQuestion = (customQuestion ?? question).trim();
+
+    if (!currentQuestion || loading) {
       return;
     }
 
+    const userMessage = {
+      role: 'user',
+      content: currentQuestion
+    };
+
+    setMessages((previousMessages) => [
+      ...previousMessages,
+      userMessage
+    ]);
+
+    setQuestion('');
     setLoading(true);
     setError('');
-    setResponse(null);
 
     try {
       const result = await axios.post(
         'http://127.0.0.1:8000/api/investigate/',
-        { question }
+        { question: currentQuestion }
       );
 
-      setResponse(result.data);
+      const assistantMessage = {
+        role: 'assistant',
+        data: result.data
+      };
+
+      setMessages((previousMessages) => [
+        ...previousMessages,
+        assistantMessage
+      ]);
 
     } catch (err) {
+      console.error('Investigation error:', err);
+
       setError(
         err.response?.data?.error ||
         'Unable to connect to the backend.'
@@ -55,36 +89,52 @@ function App() {
     }
   };
 
+  // Start a new investigation
+  const handleNewChat = () => {
+    setMessages([]);
+    setQuestion('');
+    setError('');
+    setActivePage('investigation');
+  };
+
   // Suggested questions
   const suggestions = [
     {
       icon: <FileText />,
       title: 'Knowledge Base',
-      description: 'Search uploaded company documents',
       question: "What is TechNova's leave policy?"
     },
     {
       icon: <Calculator />,
       title: 'Calculator',
-      description: 'Perform calculations instantly',
       question: 'Calculate 8000 * 45'
     },
     {
       icon: <Globe />,
       title: 'Web Search',
-      description: 'Find current information online',
       question: 'What are the latest AI automation trends?'
     }
   ];
 
+  // Display the backend-generated answer
+  const getAssistantSummary = (data) => {
+    return data.answer ||
+      'I have completed the investigation. Here are the results:';
+  };
+
   // Display Knowledge Base results
   const renderKnowledgeBase = (documents) => {
     if (!Array.isArray(documents) || documents.length === 0) {
-      return <p>No relevant information found in uploaded documents.</p>;
+      return (
+        <p>No relevant information found in uploaded documents.</p>
+      );
     }
 
     return documents.map((document, index) => (
-      <div className="result-card" key={`${document.title}-${index}`}>
+      <div
+        className="result-card"
+        key={`${document.title}-${index}`}
+      >
         <div className="result-card-heading">
           <FileText size={20} />
           <h4>{document.title}</h4>
@@ -109,15 +159,38 @@ function App() {
       return <p>No calculation result available.</p>;
     }
 
+    if (typeof result === 'object') {
+      return (
+        <div className="calculator-result">
+          <Calculator size={22} />
+
+          <div>
+            <small>Calculation</small>
+            <p>{result.expression}</p>
+
+            <h3>
+              {typeof result.result === 'number'
+                ? result.result.toLocaleString('en-IN')
+                : result.result
+              } {result.unit || ''}
+            </h3>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="calculator-result">
         <Calculator size={22} />
+
         <div>
           <small>Calculation Result</small>
+
           <h3>
-            {typeof result === 'object'
-              ? JSON.stringify(result)
-              : String(result)}
+            {typeof result === 'number'
+              ? result.toLocaleString('en-IN')
+              : String(result)
+            }
           </h3>
         </div>
       </div>
@@ -152,6 +225,59 @@ function App() {
     ));
   };
 
+  // Display assistant response
+  const renderAssistantResponse = (data) => {
+    const selectedTools = data.selected_tools || [];
+    const results = data.results || {};
+
+    return (
+      <div className="assistant-response">
+
+        {/* Main conversational answer */}
+        <p className="assistant-summary">
+          {getAssistantSummary(data)}
+        </p>
+
+        {/* Tools used */}
+        <div className="tool-indicator">
+          <CheckCircle size={15} />
+
+          <span>
+            Used: {
+              selectedTools.map((tool) =>
+                tool.replace('_', ' ')
+              ).join(' + ') || 'Investigation'
+            }
+          </span>
+        </div>
+
+        {/* Tool results */}
+        {Object.entries(results).map(([tool, result]) => (
+          <div className="tool-result-section" key={tool}>
+
+            <h3>
+              {tool === 'knowledge_base' && <FileText size={19} />}
+              {tool === 'calculator' && <Calculator size={19} />}
+              {tool === 'web_search' && <Globe size={19} />}
+
+              {tool.replace(/_/g, ' ')}
+            </h3>
+
+            {tool === 'knowledge_base' &&
+              renderKnowledgeBase(result)}
+
+            {tool === 'calculator' &&
+              renderCalculator(result)}
+
+            {tool === 'web_search' &&
+              renderWebSearch(result)}
+
+          </div>
+        ))}
+      </div>
+    );
+  };
+
   return (
     <div className="app-container">
 
@@ -162,17 +288,13 @@ function App() {
           <div className="brand-icon">
             <Sparkles />
           </div>
+
           <h2>AI Investigator</h2>
         </div>
 
         <button
           className="new-chat"
-          onClick={() => {
-            setQuestion('');
-            setResponse(null);
-            setError('');
-            setActivePage('investigation');
-          }}
+          onClick={handleNewChat}
         >
           <Plus size={18} />
           New Investigation
@@ -202,8 +324,37 @@ function App() {
           </div>
         </div>
 
+        {/* Sample questions */}
+        <div className="sidebar-examples">
+          <h4>Try these examples</h4>
+
+          {suggestions.map((item) => (
+            <button
+              key={item.title}
+              onClick={() => {
+                setActivePage('investigation');
+                setQuestion(item.question);
+              }}
+            >
+              {item.title}
+            </button>
+          ))}
+
+          <button
+            onClick={() => {
+              setActivePage('investigation');
+              setQuestion(
+                'Calculate the company training expenditure if 45 employees receive 8000 each.'
+              );
+            }}
+          >
+            Training expenditure
+          </button>
+        </div>
+
         <div className="sidebar-footer">
           <div className="user-avatar">M</div>
+
           <div>
             <strong>My Workspace</strong>
             <small>AI Research Assistant</small>
@@ -222,62 +373,97 @@ function App() {
 
           <span>
             {activePage === 'investigation'
-              ? 'Investigation Workspace'
+              ? 'AI Smart Investigator'
               : 'Document Management'}
           </span>
         </header>
 
-        {/* Investigation Page */}
+        {/* Investigation Chat Page */}
         {activePage === 'investigation' && (
-          <>
-            <section className="welcome-section">
+          <section className="chat-page">
 
-              <div className="welcome-icon">
-                <Sparkles size={30} />
+            {/* Welcome screen */}
+            {messages.length === 0 && (
+              <div className="chat-welcome">
+
+                <div className="welcome-icon">
+                  <Sparkles size={30} />
+                </div>
+
+                <h1>AI Smart Investigator</h1>
+
+                <p>
+                  Search your documents, perform calculations
+                  and explore current information online.
+                </p>
+
+                <div className="welcome-tools">
+                  <div>
+                    <FileText />
+                    <span>Knowledge Base</span>
+                  </div>
+
+                  <div>
+                    <Calculator />
+                    <span>Calculator</span>
+                  </div>
+
+                  <div>
+                    <Globe />
+                    <span>Web Search</span>
+                  </div>
+                </div>
+
               </div>
+            )}
 
-              <h1>AI Smart Investigator</h1>
+            {/* Conversation */}
+            <div className="chat-messages">
 
-              <p>
-                Investigate anything using your documents,
-                calculations and real-time web research.
-              </p>
-
-            </section>
-
-            {/* Question Input */}
-            <section className="search-section">
-
-              <textarea
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Ask anything... What would you like to investigate?"
-                rows={4}
-              />
-
-              <div className="search-bottom">
-
-                <span>
-                  Powered by multiple investigation tools
-                </span>
-
-                <button
-                  className="investigate-button"
-                  onClick={handleInvestigate}
-                  disabled={loading || !question.trim()}
+              {messages.map((message, index) => (
+                <div
+                  className={`chat-message ${
+                    message.role === 'user'
+                      ? 'user-message'
+                      : 'assistant-message'
+                  }`}
+                  key={index}
                 >
-                  {loading ? 'Investigating...' : 'Investigate'}
 
-                  {loading ? (
+                  <div className="message-avatar">
+                    {message.role === 'user'
+                      ? <User size={19} />
+                      : <Bot size={19} />}
+                  </div>
+
+                  <div className="message-content">
+                    {message.role === 'user'
+                      ? <p>{message.content}</p>
+                      : renderAssistantResponse(message.data)}
+                  </div>
+
+                </div>
+              ))}
+
+              {/* Loading indicator */}
+              {loading && (
+                <div className="chat-message assistant-message">
+
+                  <div className="message-avatar">
+                    <Bot size={19} />
+                  </div>
+
+                  <div className="loading-message">
                     <LoaderCircle size={18} />
-                  ) : (
-                    <ArrowUp size={18} />
-                  )}
-                </button>
+                    Investigating your question...
+                  </div>
 
-              </div>
+                </div>
+              )}
 
-            </section>
+              <div ref={messagesEndRef} />
+
+            </div>
 
             {/* Error */}
             {error && (
@@ -286,104 +472,53 @@ function App() {
               </div>
             )}
 
-            {/* Investigation Results */}
-            {response && (
-              <section className="result-section">
+            {/* Message Input */}
+            <div className="chat-input-container">
 
-                <div className="results-heading">
-                  <Sparkles size={23} />
-                  <h2>Investigation Results</h2>
-                </div>
+              <div className="chat-input-box">
 
-                <div className="question-result">
-                  <h3>Question</h3>
-                  <p>{response.question}</p>
-                </div>
+                <Paperclip size={19} />
 
-                <div className="tools-result">
-                  <h3>Selected Tools</h3>
+                <textarea
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder="Ask anything... calculate something, search documents or find latest news."
+                  rows={1}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      handleInvestigate();
+                    }
+                  }}
+                />
 
-                  <div className="selected-tools">
-                    {response.selected_tools?.map((tool) => (
-                      <span key={tool}>
-                        <CheckCircle size={15} />
-                        {tool.replace('_', ' ')}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="tool-results">
-                  <h3>Results</h3>
-
-                  {Object.entries(response.results || {}).map(
-                    ([tool, result]) => (
-                      <div className="tool-result-section" key={tool}>
-
-                        <h3>
-                          {tool === 'knowledge_base' && <FileText />}
-                          {tool === 'calculator' && <Calculator />}
-                          {tool === 'web_search' && <Globe />}
-
-                          {tool.replace('_', ' ')}
-                        </h3>
-
-                        {tool === 'knowledge_base' &&
-                          renderKnowledgeBase(result)}
-
-                        {tool === 'calculator' &&
-                          renderCalculator(result)}
-
-                        {tool === 'web_search' &&
-                          renderWebSearch(result)}
-
-                      </div>
-                    )
-                  )}
-                </div>
-
-              </section>
-            )}
-
-            {/* Suggested Tools */}
-            <section className="tools-section">
-
-              <h3>Explore investigation tools</h3>
-
-              <div className="tool-grid">
-
-                {suggestions.map((tool) => (
-                  <div
-                    className="tool-card"
-                    key={tool.title}
-                    onClick={() => setQuestion(tool.question)}
-                  >
-                    <div className="tool-icon">
-                      {tool.icon}
-                    </div>
-
-                    <h4>{tool.title}</h4>
-                    <p>{tool.description}</p>
-
-                  </div>
-                ))}
+                <button
+                  className="send-button"
+                  onClick={() => handleInvestigate()}
+                  disabled={loading || !question.trim()}
+                >
+                  {loading
+                    ? <LoaderCircle size={20} />
+                    : <ArrowUp size={20} />}
+                </button>
 
               </div>
 
-            </section>
+              <small>
+                AI Smart Investigator can use your documents,
+                calculator and web search.
+              </small>
 
-            <footer className="page-footer">
-              AI Smart Investigator · Your intelligent research workspace
-            </footer>
-          </>
+            </div>
+
+          </section>
         )}
 
         {/* Documents Page */}
-        {activePage === 'documents' && (
-          <Documents />
-        )}
+        {activePage === 'documents' && <Documents />}
 
       </main>
+
     </div>
   );
 }
