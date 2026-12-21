@@ -11,7 +11,9 @@ import {
   Menu,
   Sparkles,
   ArrowUp,
-  LoaderCircle
+  LoaderCircle,
+  CheckCircle,
+  ExternalLink
 } from 'lucide-react';
 
 import './App.css';
@@ -75,6 +77,81 @@ function App() {
     }
   ];
 
+  // Display Knowledge Base results
+  const renderKnowledgeBase = (documents) => {
+    if (!Array.isArray(documents) || documents.length === 0) {
+      return <p>No relevant information found in uploaded documents.</p>;
+    }
+
+    return documents.map((document, index) => (
+      <div className="result-card" key={`${document.title}-${index}`}>
+        <div className="result-card-heading">
+          <FileText size={20} />
+          <h4>{document.title}</h4>
+        </div>
+
+        {Array.isArray(document.matched_content) ? (
+          <ul className="matched-content">
+            {document.matched_content.map((paragraph, paragraphIndex) => (
+              <li key={paragraphIndex}>{paragraph}</li>
+            ))}
+          </ul>
+        ) : (
+          <p>{document.content || 'No content available.'}</p>
+        )}
+      </div>
+    ));
+  };
+
+  // Display Calculator results
+  const renderCalculator = (result) => {
+    if (result === null || result === undefined) {
+      return <p>No calculation result available.</p>;
+    }
+
+    return (
+      <div className="calculator-result">
+        <Calculator size={22} />
+        <div>
+          <small>Calculation Result</small>
+          <h3>
+            {typeof result === 'object'
+              ? JSON.stringify(result)
+              : String(result)}
+          </h3>
+        </div>
+      </div>
+    );
+  };
+
+  // Display Web Search results
+  const renderWebSearch = (results) => {
+    if (!Array.isArray(results) || results.length === 0) {
+      return <p>No web search results found.</p>;
+    }
+
+    return results.map((item, index) => (
+      <div className="result-card web-result" key={index}>
+        <div className="result-card-heading">
+          <Globe size={20} />
+          <h4>{item.title || 'Search Result'}</h4>
+        </div>
+
+        <p>{item.snippet || 'No description available.'}</p>
+
+        {item.url && (
+          <a
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Visit website <ExternalLink size={15} />
+          </a>
+        )}
+      </div>
+    ));
+  };
+
   return (
     <div className="app-container">
 
@@ -123,7 +200,6 @@ function App() {
             <FileText size={18} />
             Documents
           </div>
-
         </div>
 
         <div className="sidebar-footer">
@@ -197,7 +273,6 @@ function App() {
                   ) : (
                     <ArrowUp size={18} />
                   )}
-
                 </button>
 
               </div>
@@ -211,28 +286,61 @@ function App() {
               </div>
             )}
 
-            {/* Results */}
+            {/* Investigation Results */}
             {response && (
               <section className="result-section">
 
-                <h2>Investigation Results</h2>
-
-                <h3>Question</h3>
-                <p>{response.question}</p>
-
-                <h3>Selected Tools</h3>
-
-                <div className="selected-tools">
-                  {response.selected_tools.map((tool) => (
-                    <span key={tool}>{tool}</span>
-                  ))}
+                <div className="results-heading">
+                  <Sparkles size={23} />
+                  <h2>Investigation Results</h2>
                 </div>
 
-                <h3>Tool Results</h3>
+                <div className="question-result">
+                  <h3>Question</h3>
+                  <p>{response.question}</p>
+                </div>
 
-                <pre>
-                  {JSON.stringify(response.results, null, 2)}
-                </pre>
+                <div className="tools-result">
+                  <h3>Selected Tools</h3>
+
+                  <div className="selected-tools">
+                    {response.selected_tools?.map((tool) => (
+                      <span key={tool}>
+                        <CheckCircle size={15} />
+                        {tool.replace('_', ' ')}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="tool-results">
+                  <h3>Results</h3>
+
+                  {Object.entries(response.results || {}).map(
+                    ([tool, result]) => (
+                      <div className="tool-result-section" key={tool}>
+
+                        <h3>
+                          {tool === 'knowledge_base' && <FileText />}
+                          {tool === 'calculator' && <Calculator />}
+                          {tool === 'web_search' && <Globe />}
+
+                          {tool.replace('_', ' ')}
+                        </h3>
+
+                        {tool === 'knowledge_base' &&
+                          renderKnowledgeBase(result)}
+
+                        {tool === 'calculator' &&
+                          renderCalculator(result)}
+
+                        {tool === 'web_search' &&
+                          renderWebSearch(result)}
+
+                      </div>
+                    )
+                  )}
+                </div>
 
               </section>
             )}
