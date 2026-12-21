@@ -65,6 +65,29 @@ def document_list(request):
     serializer = DocumentSerializer(documents, many=True)
     return Response(serializer.data)
 
+# Delete Document API
+@api_view(['DELETE'])
+def delete_document(request, document_id):
+
+    try:
+        document = Document.objects.get(id=document_id)
+
+        # Delete the physical file from media storage
+        if document.file:
+            document.file.delete(save=False)
+
+        # Delete the database record
+        document.delete()
+
+        return Response({
+            "message": "Document deleted successfully!"
+        }, status=status.HTTP_200_OK)
+
+    except Document.DoesNotExist:
+        return Response({
+            "error": "Document not found."
+        }, status=status.HTTP_404_NOT_FOUND)
+
 @api_view(['GET'])
 def search_documents(request):
 
