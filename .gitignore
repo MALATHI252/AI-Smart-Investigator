@@ -24,3 +24,9 @@ dist/
 # OS
 .DS_Store
 Thumbs.db
+.env
+__pycache__/
+*.pyc
+venv/
+db.sqlite3
+backend/investigator_data.json
