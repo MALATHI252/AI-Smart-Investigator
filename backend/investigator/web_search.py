@@ -21,4 +21,9 @@ def search_web(query, max_results=5):
             })
         return formatted_results
     except Exception as error:
-        raise RuntimeError(f"Web search failed: {error}")
+        # No results is not a server error
+        if "no results found" in str(error).lower():
+            return []
+        raise RuntimeError(
+            f"Web search failed: {error}"
+        )
