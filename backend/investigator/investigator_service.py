@@ -17,38 +17,16 @@ def identify_tools(question):
     tools = []
 
     knowledge_keywords = [
-        "technova",
-        "company",
-        "employee",
-        "employees",
-        "policy",
-        "leave",
-        "salary",
-        "attendance",
-        "working hours",
-        "benefits",
-        "rules",
-        "documents",
-        "according to",
-        "internal",
+        "technova", "policy", "leave", "salary",
+        "attendance", "working hours", "benefits",
+        "rules", "documents", "according to", "internal",
     ]
 
     web_keywords = [
-        "latest",
-        "current",
-        "recent",
-        "today",
-        "news",
-        "trends",
-        "industry",
-        "market",
-        "outside",
-        "internet",
-        "web",
-        "standard",
-        "standards",
-        "practices",
-        "benchmark",
+        "latest", "current", "recent", "today",
+        "news", "trends", "industry", "market",
+        "outside", "internet", "web", "standard",
+        "standards", "practices", "benchmark",
     ]
 
     if any(word in question_lower for word in knowledge_keywords):
@@ -59,15 +37,9 @@ def identify_tools(question):
 
     # Calculator detection
     calculator_intent = [
-        "calculate",
-        "compute",
-        "what is the sum",
-        "add",
-        "subtract",
-        "multiply",
-        "divide",
-        "find the average",
-        "calculate the average",
+        "calculate", "compute", "what is the sum",
+        "add", "subtract", "multiply", "divide",
+        "find the average", "calculate the average",
         "percentage of",
     ]
 
@@ -78,7 +50,7 @@ def identify_tools(question):
 
     has_math_expression = bool(
         re.search(
-            r"\d+(?:\.\d+)?\s*[\+\*/]\s*\d+(?:\.\d+)?"
+            r"\d+(?:\.\d+)?\s*[\+\*/×÷]\s*\d+(?:\.\d+)?"
             r"|\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?",
             question
         )
@@ -87,13 +59,30 @@ def identify_tools(question):
     if has_calculator_intent or has_math_expression:
         tools.append("calculator")
 
+    # Avoid unnecessary knowledge-base searches
+    # when the question is a self-contained calculation.
+    if "calculator" in tools:
+
+        knowledge_specific_words = [
+            "technova", "policy", "leave", "salary",
+            "attendance", "working hours", "benefits",
+            "according to", "internal", "document",
+            "documents",
+        ]
+
+        needs_knowledge = any(
+            word in question_lower
+            for word in knowledge_specific_words
+        )
+
+        if not needs_knowledge:
+            tools = [
+                tool for tool in tools
+                if tool != "knowledge_base"
+            ]
+
     # Comparison detection
-    comparison_words = [
-        "compare",
-        "comparison",
-        "versus",
-        "vs",
-    ]
+    comparison_words = ["compare", "comparison", "versus", "vs"]
 
     is_comparison = any(
         re.search(
@@ -149,13 +138,11 @@ def extract_keywords(text):
         text.lower().replace("-", " ")
     )
 
-    keywords = {
+    return {
         word
         for word in words
         if len(word) > 2 and word not in stop_words
     }
-
-    return keywords
 
 
 # ==========================================
@@ -215,87 +202,53 @@ def extract_leave_figures(text):
 
     figures = {}
 
-    # --------------------------------------
     # Annual / earned leave
-    # --------------------------------------
-
     annual_patterns = [
         r"(\d+)\s+days?\s+of\s+(?:earned|annual|privilege)\s+leave",
-
         r"(?:earned|annual|privilege)\s+leave"
         r"\s*[:\-]?\s*(\d+)\s+days?",
     ]
 
     for pattern in annual_patterns:
 
-        match = re.search(
-            pattern,
-            text,
-            re.IGNORECASE
-        )
+        match = re.search(pattern, text, re.IGNORECASE)
 
         if match:
             figures["annual"] = int(match.group(1))
             break
 
-    # --------------------------------------
     # Casual leave
-    # --------------------------------------
-
     casual_patterns = [
         r"(\d+)\s+days?\s+of\s+casual\s+leave",
-
         r"casual\s+leave\s*[:\-]?\s*"
         r"(?:up\s+to\s+)?(\d+)\s+days?",
     ]
 
     for pattern in casual_patterns:
 
-        match = re.search(
-            pattern,
-            text,
-            re.IGNORECASE
-        )
+        match = re.search(pattern, text, re.IGNORECASE)
 
         if match:
             figures["casual"] = int(match.group(1))
             break
 
-    # --------------------------------------
     # Sick leave
-    # --------------------------------------
-
     sick_patterns = [
         r"(\d+)\s+days?\s+of\s+(?:paid\s+)?sick\s+leave",
-
         r"sick\s+leave\s*[:\-]?\s*"
         r"(?:up\s+to\s+)?(\d+)\s+days?",
     ]
 
     for pattern in sick_patterns:
 
-        match = re.search(
-            pattern,
-            text,
-            re.IGNORECASE
-        )
+        match = re.search(pattern, text, re.IGNORECASE)
 
         if match:
             figures["sick"] = int(match.group(1))
             break
 
-    # --------------------------------------
     # Carry-forward
-    # --------------------------------------
-    # Important:
-    # Match the number directly associated with
-    # the carry-forward statement.
-    #
-    # This prevents the number from the next
-    # numbered paragraph being extracted.
-
     carry_patterns = [
-
         r"(?:maximum|max\.?)\s+of\s+(\d+)\s+"
         r"(?:unused\s+)?(?:annual\s+)?leave\s+days?"
         r"\s+(?:may\s+be\s+)?carried\s+forward",
@@ -309,11 +262,7 @@ def extract_leave_figures(text):
 
     for pattern in carry_patterns:
 
-        match = re.search(
-            pattern,
-            text,
-            re.IGNORECASE
-        )
+        match = re.search(pattern, text, re.IGNORECASE)
 
         if match:
             figures["carry_forward"] = int(match.group(1))
@@ -412,7 +361,144 @@ def compare_leave_values(
 
 
 # ==========================================
-# 7. GENERATE FINAL ANSWER
+# 7. NATURAL-LANGUAGE CALCULATOR
+# ==========================================
+
+def format_indian_number(number):
+
+    number = str(number)
+
+    if "." in number:
+        integer_part, decimal_part = number.split(".")
+    else:
+        integer_part = number
+        decimal_part = ""
+
+    if len(integer_part) > 3:
+
+        last_three = integer_part[-3:]
+        remaining = integer_part[:-3]
+
+        groups = []
+
+        while len(remaining) > 2:
+            groups.insert(0, remaining[-2:])
+            remaining = remaining[:-2]
+
+        if remaining:
+            groups.insert(0, remaining)
+
+        integer_part = ",".join(groups) + "," + last_three
+
+    if decimal_part:
+        return integer_part + "." + decimal_part
+
+    return integer_part
+
+
+def calculate_question(question):
+
+    question_lower = question.lower()
+
+    # First check for a direct mathematical expression.
+    expression_match = re.search(
+        r"(-?\d[\d,]*(?:\.\d+)?)\s*"
+        r"([\+\-\*/×÷])\s*"
+        r"(-?\d[\d,]*(?:\.\d+)?)",
+        question
+    )
+
+    if expression_match:
+
+        num1 = float(expression_match.group(1).replace(",", ""))
+        operator = expression_match.group(2)
+        num2 = float(expression_match.group(3).replace(",", ""))
+
+    else:
+
+        # Extract numbers from natural-language questions.
+        number_matches = re.findall(
+            r"(?<![A-Za-z])(?:₹\s*)?(\d[\d,]*(?:\.\d+)?)",
+            question
+        )
+
+        numbers = [
+            float(number.replace(",", ""))
+            for number in number_matches
+        ]
+
+        if len(numbers) < 2:
+            return None
+
+        num1 = numbers[0]
+        num2 = numbers[1]
+
+        # Identify the requested operation.
+        if any(word in question_lower for word in [
+            "subtract", "difference", "less than"
+        ]):
+            operator = "-"
+
+        elif any(word in question_lower for word in [
+            "divide", "divided by"
+        ]):
+            operator = "/"
+
+        elif any(word in question_lower for word in [
+            "average", "mean"
+        ]):
+            operator = "average"
+
+        elif any(word in question_lower for word in [
+            "add", "sum", "plus", "combined"
+        ]):
+            operator = "+"
+
+        elif any(word in question_lower for word in [
+            "multiply", "times", "each", "every",
+            "per", "expenditure", "total cost"
+        ]):
+            operator = "*"
+
+        else:
+            return None
+
+    # Perform calculation.
+    if operator == "+":
+        result = num1 + num2
+
+    elif operator == "-":
+        result = num1 - num2
+
+    elif operator in ["*", "×"]:
+        result = num1 * num2
+
+    elif operator == "/":
+        if num2 == 0:
+            return "Cannot divide by zero"
+
+        result = num1 / num2
+
+    elif operator == "÷":
+        if num2 == 0:
+            return "Cannot divide by zero"
+
+        result = num1 / num2
+
+    elif operator == "average":
+        result = (num1 + num2) / 2
+
+    else:
+        return None
+
+    if isinstance(result, float) and result.is_integer():
+        result = int(result)
+
+    return result
+
+
+# ==========================================
+# 8. GENERATE FINAL ANSWER
 # ==========================================
 
 def generate_answer(question, results, selected_tools):
@@ -450,10 +536,7 @@ def generate_answer(question, results, selected_tools):
             for paragraph in document.get("matched_content", [])
         )
 
-        # ----------------------------------
-        # 1. COMPANY POLICY
-        # ----------------------------------
-
+        # 1. Company policy
         answer_parts.append("## 1. TechNova Company Policy")
 
         if knowledge_results:
@@ -474,10 +557,7 @@ def generate_answer(question, results, selected_tools):
                 "No matching company policy was found."
             )
 
-        # ----------------------------------
-        # 2. EXTERNAL INDUSTRY FINDINGS
-        # ----------------------------------
-
+        # 2. External findings
         answer_parts.append(
             "\n## 2. External Industry Findings"
         )
@@ -486,16 +566,10 @@ def generate_answer(question, results, selected_tools):
 
             for item in web_results:
 
-                title = item.get(
-                    "title",
-                    "Untitled source"
-                )
-
+                title = item.get("title", "Untitled source")
                 snippet = item.get("snippet", "")
 
-                answer_parts.append(
-                    f"\n**{title}**"
-                )
+                answer_parts.append(f"\n**{title}**")
 
                 if snippet:
                     answer_parts.append(snippet)
@@ -503,9 +577,7 @@ def generate_answer(question, results, selected_tools):
                 url = item.get("url", "")
 
                 if url:
-                    answer_parts.append(
-                        f"Source: {url}"
-                    )
+                    answer_parts.append(f"Source: {url}")
 
         else:
 
@@ -513,22 +585,13 @@ def generate_answer(question, results, selected_tools):
                 "No external information was retrieved."
             )
 
-        # ----------------------------------
-        # 3. EXTRACT COMPANY FIGURES
-        # ----------------------------------
-
-        company_figures = extract_leave_figures(
-            policy_text
-        )
+        # 3. Company figures
+        company_figures = extract_leave_figures(policy_text)
 
         print("\nCompany leave figures:", company_figures)
 
-        # ----------------------------------
-        # 4. EXTRACT EXTERNAL FIGURES
-        # ----------------------------------
-
+        # 4. External figures
         external_figures = {}
-
         external_figure_sources = {}
 
         for item in web_results:
@@ -542,9 +605,7 @@ def generate_answer(question, results, selected_tools):
                 + item.get("snippet", "")
             )
 
-            source_figures = extract_leave_figures(
-                source_text
-            )
+            source_figures = extract_leave_figures(source_text)
 
             source_type = (
                 "official"
@@ -557,9 +618,6 @@ def generate_answer(question, results, selected_tools):
                 existing_type = external_figure_sources.get(
                     leave_type
                 )
-
-                # Do not replace an official figure
-                # with a non-official figure.
 
                 if existing_type == "official":
                     continue
@@ -575,10 +633,7 @@ def generate_answer(question, results, selected_tools):
 
         print("\nExternal leave figures:", external_figures)
 
-        # ----------------------------------
-        # 5. GENERATE COMPARISON
-        # ----------------------------------
-
+        # 5. Generate comparison
         answer_parts.append("\n## 3. Comparison")
 
         leave_topics = [
@@ -590,13 +645,8 @@ def generate_answer(question, results, selected_tools):
 
         for leave_type, leave_name in leave_topics:
 
-            company_value = company_figures.get(
-                leave_type
-            )
-
-            external_value = external_figures.get(
-                leave_type
-            )
+            company_value = company_figures.get(leave_type)
+            external_value = external_figures.get(leave_type)
 
             answer_parts.append(
                 f"\n**{leave_name.title()}**"
@@ -636,10 +686,7 @@ def generate_answer(question, results, selected_tools):
                 )
             )
 
-        # ----------------------------------
-        # 6. ENCASHMENT AND MANAGEMENT
-        # ----------------------------------
-
+        # 6. Leave encashment
         answer_parts.append("\n**Leave encashment**")
 
         answer_parts.append(
@@ -649,6 +696,7 @@ def generate_answer(question, results, selected_tools):
             "legislation before determining the legal entitlement."
         )
 
+        # Leave management
         answer_parts.append("\n**Leave management**")
 
         if "attendance portal" in policy_text.lower():
@@ -666,10 +714,7 @@ def generate_answer(question, results, selected_tools):
                 "enough detail about leave management."
             )
 
-        # ----------------------------------
-        # 7. LEGAL COMPLIANCE
-        # ----------------------------------
-
+        # 7. Legal compliance
         answer_parts.append("\n**Legal compliance**")
 
         answer_parts.append(
@@ -681,10 +726,7 @@ def generate_answer(question, results, selected_tools):
             f"contractual entitlement."
         )
 
-        # ----------------------------------
-        # 8. CONCLUSION
-        # ----------------------------------
-
+        # 8. Conclusion
         answer_parts.append("\n## 4. Conclusion")
 
         if web_results:
@@ -725,11 +767,47 @@ def generate_answer(question, results, selected_tools):
     # Knowledge base
     if "knowledge_base" in selected_tools:
 
+        answer_parts.append("## Knowledge Base Results")
+
         if knowledge_results:
 
-            answer_parts.append(
-                "I found relevant information in the knowledge base."
-            )
+            for document in knowledge_results:
+
+                title = document.get(
+                    "title",
+                    "Unknown document"
+                )
+
+                answer_parts.append(
+                    f"\n**Source: {title}**"
+                )
+
+                matched_content = document.get(
+                    "matched_content",
+                    []
+                )
+
+                if not matched_content:
+
+                    matched_content = document.get(
+                        "content",
+                        []
+                    )
+
+                if matched_content:
+
+                    for paragraph in matched_content:
+
+                        paragraph = paragraph.strip()
+
+                        if paragraph:
+                            answer_parts.append(paragraph)
+
+                else:
+
+                    answer_parts.append(
+                        "No relevant content was extracted from this document."
+                    )
 
         else:
 
@@ -742,20 +820,64 @@ def generate_answer(question, results, selected_tools):
 
         calculator_result = results.get("calculator")
 
+        answer_parts.append("\n## Calculator Result")
+
+        if (
+            isinstance(calculator_result, (int, float))
+            and any(word in question_lower for word in [
+                "₹", "rupees", "rs.", "expenditure",
+                "allowance", "cost"
+            ])
+        ):
+            formatted_result = (
+                "₹" + format_indian_number(calculator_result)
+            )
+        else:
+            formatted_result = calculator_result
+
         if calculator_result is not None:
 
             answer_parts.append(
-                f"Calculation result: {calculator_result}"
+                f"**Result: {formatted_result}**"
+            )
+
+        else:
+
+            answer_parts.append(
+                "No calculation result is available."
             )
 
     # Web search
     if "web_search" in selected_tools:
 
+        answer_parts.append("\n## Web Search Results")
+
         if isinstance(web_results, list) and web_results:
 
-            answer_parts.append(
-                "I also found additional information from web search."
-            )
+            for item in web_results:
+
+                title = item.get(
+                    "title",
+                    "Untitled"
+                )
+
+                snippet = item.get(
+                    "snippet",
+                    ""
+                )
+
+                url = item.get(
+                    "url",
+                    ""
+                )
+
+                answer_parts.append(f"\n**{title}**")
+
+                if snippet:
+                    answer_parts.append(snippet)
+
+                if url:
+                    answer_parts.append(f"Source: {url}")
 
         else:
 
@@ -767,7 +889,7 @@ def generate_answer(question, results, selected_tools):
 
 
 # ==========================================
-# 8. EXECUTE SELECTED TOOLS
+# 9. EXECUTE SELECTED TOOLS
 # ==========================================
 
 def execute_tools(question):
@@ -813,13 +935,11 @@ def execute_tools(question):
 
         for document in documents:
 
-            # Ignore project-description document
             if document.title.strip().lower() == "ai smart investigator":
                 continue
 
             normalized_title = document.title.strip().lower()
 
-            # Prevent duplicate documents
             if normalized_title in seen_titles:
                 continue
 
@@ -851,7 +971,6 @@ def execute_tools(question):
                 specific_keywords
             )
 
-            # Require at least two meaningful topic matches
             if len(specific_matches) < 2:
                 continue
 
@@ -879,58 +998,21 @@ def execute_tools(question):
 
         try:
 
-            expression_match = re.search(
-                r"(-?\d+(?:\.\d+)?)\s*([\+\-\*/])\s*(-?\d+(?:\.\d+)?)",
-                question
-            )
+            result = calculate_question(question)
 
-            if expression_match:
-
-                num1 = float(
-                    expression_match.group(1)
-                )
-
-                operator = expression_match.group(2)
-
-                num2 = float(
-                    expression_match.group(3)
-                )
-
-                if operator == "+":
-
-                    result = num1 + num2
-
-                elif operator == "-":
-
-                    result = num1 - num2
-
-                elif operator == "*":
-
-                    result = num1 * num2
-
-                elif operator == "/":
-
-                    if num2 == 0:
-
-                        result = "Cannot divide by zero"
-
-                    else:
-
-                        result = num1 / num2
-
-                if isinstance(result, float) and result.is_integer():
-
-                    result = int(result)
-
-                results["calculator"] = result
-
-            else:
+            if result is None:
 
                 results["calculator"] = (
                     "No valid mathematical expression found."
                 )
 
+            else:
+
+                results["calculator"] = result
+
         except Exception as error:
+
+            print("Calculator error:", error)
 
             results["calculator"] = str(error)
 
