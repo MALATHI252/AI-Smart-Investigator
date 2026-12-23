@@ -1,25 +1,31 @@
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import Documents from './Documents';
+import ReactMarkdown from 'react-markdown';
 
 import {
   FileText,
   Calculator,
   Globe,
   Plus,
-  Menu,
-  Sparkles,
+  Search,
+  Settings,
   ArrowUp,
   LoaderCircle,
   CheckCircle,
   ExternalLink,
   Bot,
   User,
-  Paperclip
+  Paperclip,
+  Lightbulb,
+  Home,
+  X
 } from 'lucide-react';
 
 import './App.css';
+
+const API_URL = 'http://127.0.0.1:8000/api';
 
 function App() {
   const [question, setQuestion] = useState('');
@@ -27,33 +33,133 @@ function App() {
   const [error, setError] = useState('');
   const [activePage, setActivePage] = useState('investigation');
   const [messages, setMessages] = useState([]);
+  const [documents, setDocuments] = useState([]);
+  const [documentsLoading, setDocumentsLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [uploadMessage, setUploadMessage] = useState('');
 
   const messagesEndRef = useRef(null);
+  const fileInputRef = useRef(null);
 
-  // Automatically scroll to the latest message
+  // Refresh uploaded documents
+  const fetchDocuments = useCallback(async () => {
+    try {
+      const response = await axios.get(`${API_URL}/documents/`);
+      setDocuments(response.data);
+    } catch (err) {
+      console.error('Unable to load documents:', err);
+    } finally {
+      setDocumentsLoading(false);
+    }
+  }, []);
+
+  // Load documents when application starts
+  useEffect(() => {
+    const controller = new AbortController();
+
+    axios.get(`${API_URL}/documents/`, {
+      signal: controller.signal
+    })
+      .then(response => {
+        setDocuments(response.data);
+      })
+      .catch(err => {
+        if (!axios.isCancel(err)) {
+          console.error('Unable to load documents:', err);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setDocumentsLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, []);
+
+  // Scroll to latest message
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
       behavior: 'smooth',
       block: 'end'
     });
-  }, [messages, loading, activePage]);
+  }, [messages, loading]);
+
+  // Start new conversation
+  const handleNewChat = () => {
+    setMessages([]);
+    setQuestion('');
+    setError('');
+    setUploadMessage('');
+    setActivePage('investigation');
+  };
+
+  // Upload document using paperclip
+  const handleFileUpload = async (event) => {
+    const file = event.target.files?.[0];
+
+    if (!file) return;
+
+    const allowedExtensions = ['pdf', 'docx', 'txt'];
+    const extension = file.name.split('.').pop().toLowerCase();
+
+    if (!allowedExtensions.includes(extension)) {
+      setUploadMessage('Please select a PDF, DOCX or TXT file.');
+      event.target.value = '';
+      return;
+    }
+
+    const formData = new FormData();
+    const title = file.name.replace(/\.[^/.]+$/, '');
+
+    formData.append('title', title);
+    formData.append('file', file);
+
+    setUploading(true);
+    setUploadMessage('');
+    setError('');
+
+    try {
+      await axios.post(
+        `${API_URL}/documents/upload/`,
+        formData
+      );
+
+      setUploadMessage(`${file.name} uploaded successfully!`);
+
+      await fetchDocuments();
+
+    } catch (err) {
+      console.error('Document upload error:', err);
+
+      const responseError = err.response?.data;
+
+      setUploadMessage(
+        responseError?.error ||
+        responseError?.file?.[0] ||
+        responseError?.title?.[0] ||
+        'Document upload failed. Please try again.'
+      );
+    } finally {
+      setUploading(false);
+      event.target.value = '';
+    }
+  };
 
   // Send question to Django backend
   const handleInvestigate = async (customQuestion) => {
     const currentQuestion = (customQuestion ?? question).trim();
 
-    if (!currentQuestion || loading) {
-      return;
-    }
+    if (!currentQuestion || loading) return;
 
-    const userMessage = {
-      role: 'user',
-      content: currentQuestion
-    };
-
-    setMessages((previousMessages) => [
-      ...previousMessages,
-      userMessage
+    setMessages(previous => [
+      ...previous,
+      {
+        role: 'user',
+        content: currentQuestion
+      }
     ]);
 
     setQuestion('');
@@ -61,19 +167,19 @@ function App() {
     setError('');
 
     try {
-      const result = await axios.post(
-        'http://127.0.0.1:8000/api/investigate/',
-        { question: currentQuestion }
+      const response = await axios.post(
+        `${API_URL}/investigate/`,
+        {
+          question: currentQuestion
+        }
       );
 
-      const assistantMessage = {
-        role: 'assistant',
-        data: result.data
-      };
-
-      setMessages((previousMessages) => [
-        ...previousMessages,
-        assistantMessage
+      setMessages(previous => [
+        ...previous,
+        {
+          role: 'assistant',
+          data: response.data
+        }
       ]);
 
     } catch (err) {
@@ -81,79 +187,69 @@ function App() {
 
       setError(
         err.response?.data?.error ||
-        'Unable to connect to the backend.'
+        'Unable to connect to the backend. Check whether Django is running.'
       );
-
     } finally {
       setLoading(false);
     }
   };
 
-  // Start a new investigation
-  const handleNewChat = () => {
-    setMessages([]);
-    setQuestion('');
-    setError('');
-    setActivePage('investigation');
-  };
-
   // Suggested questions
   const suggestions = [
     {
-      icon: <FileText />,
-      title: 'Knowledge Base',
+      icon: <FileText size={18} />,
+      title: "What is TechNova's leave policy?",
       question: "What is TechNova's leave policy?"
     },
     {
-      icon: <Calculator />,
-      title: 'Calculator',
-      question: 'Calculate 8000 * 45'
+      icon: <Calculator size={18} />,
+      title: 'Calculate 45 * 8,000',
+      question: 'Calculate 45 * 8,000 and tell me the result.'
     },
     {
-      icon: <Globe />,
-      title: 'Web Search',
-      question: 'What are the latest AI automation trends?'
+      icon: <Globe size={18} />,
+      title: 'What are the latest AI trends?',
+      question: 'What are the latest trends in AI automation?'
+    },
+    {
+      icon: <FileText size={18} />,
+      title: 'Compare our policy with industry',
+      question: 'Compare our policy with industry standards.'
+    },
+    {
+      icon: <Globe size={18} />,
+      title: 'Plan a 3 day trip to Kerala',
+      question: 'Plan a 3 day trip to Kerala.'
     }
   ];
 
-  // Display the backend-generated answer
+  // Assistant summary
   const getAssistantSummary = (data) => {
     return data.answer ||
       'I have completed the investigation. Here are the results:';
   };
 
-  // Display Knowledge Base results
-  const renderKnowledgeBase = (documents) => {
-    if (!Array.isArray(documents) || documents.length === 0) {
-      return (
-        <p>No relevant information found in uploaded documents.</p>
-      );
+  // Display compact document source references.
+  // The full document findings are already included in the Markdown answer.
+  const renderKnowledgeBase = (results) => {
+    if (!Array.isArray(results) || results.length === 0) {
+      return <p>No relevant document sources found.</p>;
     }
 
-    return documents.map((document, index) => (
-      <div
-        className="result-card"
-        key={`${document.title}-${index}`}
-      >
-        <div className="result-card-heading">
-          <FileText size={20} />
-          <h4>{document.title}</h4>
-        </div>
-
-        {Array.isArray(document.matched_content) ? (
-          <ul className="matched-content">
-            {document.matched_content.map((paragraph, paragraphIndex) => (
-              <li key={paragraphIndex}>{paragraph}</li>
-            ))}
-          </ul>
-        ) : (
-          <p>{document.content || 'No content available.'}</p>
-        )}
+    return (
+      <div className="source-list">
+        {results.map((document, index) => (
+          <div className="source-list-item" key={document.id || document.title || index}>
+            <FileText size={17} />
+            <span>{document.title || document.document || 'Uploaded document'}</span>
+            <small>Knowledge base</small>
+          </div>
+        ))}
       </div>
-    ));
+    );
   };
 
-  // Display Calculator results
+  // Display calculator results
   const renderCalculator = (result) => {
     if (result === null || result === undefined) {
       return <p>No calculation result available.</p>;
@@ -162,8 +258,6 @@ function App() {
     if (typeof result === 'object') {
       return (
         <div className="calculator-result">
-          <Calculator size={22} />
-
           <div>
             <small>Calculation</small>
             <p>{result.expression}</p>
@@ -181,48 +275,44 @@ function App() {
 
     return (
       <div className="calculator-result">
-        <Calculator size={22} />
-
         <div>
           <small>Calculation Result</small>
-
           <h3>
             {typeof result === 'number'
               ? result.toLocaleString('en-IN')
-              : String(result)
-            }
+              : String(result)}
           </h3>
         </div>
       </div>
     );
   };
 
-  // Display Web Search results
+  // Display compact web source references.
+  // Search snippets are already summarized in the Markdown answer.
   const renderWebSearch = (results) => {
     if (!Array.isArray(results) || results.length === 0) {
-      return <p>No web search results found.</p>;
+      return <p>No web sources found.</p>;
     }
 
-    return results.map((item, index) => (
-      <div className="result-card web-result" key={index}>
-        <div className="result-card-heading">
-          <Globe size={20} />
-          <h4>{item.title || 'Search Result'}</h4>
-        </div>
-
-        <p>{item.snippet || 'No description available.'}</p>
-
-        {item.url && (
-          <a
-            href={item.url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Visit website <ExternalLink size={15} />
-          </a>
-        )}
+    return (
+      <div className="source-list">
+        {results.map((item, index) => (
+          <div className="source-list-item" key={item.url || item.title || index}>
+            <Globe size={17} />
+            <span>{item.title || 'Web source'}</span>
+            {item.url && (
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Visit website <ExternalLink size={14} />
+              </a>
+            )}
+          </div>
+        ))}
       </div>
-    ));
+    );
   };
 
   // Display assistant response
@@ -233,35 +323,27 @@ function App() {
     return (
       <div className="assistant-response">
 
-        {/* Main conversational answer */}
-        <p className="assistant-summary">
-          {getAssistantSummary(data)}
-        </p>
-
-        {/* Tools used */}
         <div className="tool-indicator">
-          <CheckCircle size={15} />
+          <CheckCircle size={16} />
 
           <span>
             Used: {
-              selectedTools.map((tool) =>
-                tool.replace('_', ' ')
+              selectedTools.map(tool =>
+                tool.replace(/_/g, ' ')
               ).join(' + ') || 'Investigation'
             }
           </span>
         </div>
 
-        {/* Tool results */}
+        {/* Render assistant answer as Markdown */}
+        <div className="assistant-summary">
+          <ReactMarkdown>
+            {getAssistantSummary(data).replace(/\\([#*])/g, '$1')}
+          </ReactMarkdown>
+        </div>
+
         {Object.entries(results).map(([tool, result]) => (
           <div className="tool-result-section" key={tool}>
-
-            <h3>
-              {tool === 'knowledge_base' && <FileText size={19} />}
-              {tool === 'calculator' && <Calculator size={19} />}
-              {tool === 'web_search' && <Globe size={19} />}
-
-              {tool.replace(/_/g, ' ')}
-            </h3>
 
             {tool === 'knowledge_base' &&
               renderKnowledgeBase(result)}
@@ -274,6 +356,7 @@ function App() {
 
           </div>
         ))}
+
       </div>
     );
   };
@@ -281,244 +364,347 @@ function App() {
   return (
     <div className="app-container">
 
-      {/* Sidebar */}
-      <aside className="sidebar">
+      {/* TOP HEADER */}
+      <header className="top-header">
 
-        <div className="brand">
-          <div className="brand-icon">
-            <Sparkles />
+        <div className="header-brand">
+
+          <div className="header-logo">
+            <Search size={42} strokeWidth={3} />
           </div>
-
-          <h2>AI Investigator</h2>
-        </div>
-
-        <button
-          className="new-chat"
-          onClick={handleNewChat}
-        >
-          <Plus size={18} />
-          New Investigation
-        </button>
-
-        <div className="sidebar-section">
-          <p>WORKSPACE</p>
-
-          <div
-            className={`sidebar-link ${
-              activePage === 'investigation' ? 'active' : ''
-            }`}
-            onClick={() => setActivePage('investigation')}
-          >
-            <Sparkles size={18} />
-            Investigation
-          </div>
-
-          <div
-            className={`sidebar-link ${
-              activePage === 'documents' ? 'active' : ''
-            }`}
-            onClick={() => setActivePage('documents')}
-          >
-            <FileText size={18} />
-            Documents
-          </div>
-        </div>
-
-        {/* Sample questions */}
-        <div className="sidebar-examples">
-          <h4>Try these examples</h4>
-
-          {suggestions.map((item) => (
-            <button
-              key={item.title}
-              onClick={() => {
-                setActivePage('investigation');
-                setQuestion(item.question);
-              }}
-            >
-              {item.title}
-            </button>
-          ))}
-
-          <button
-            onClick={() => {
-              setActivePage('investigation');
-              setQuestion(
-                'Calculate the company training expenditure if 45 employees receive 8000 each.'
-              );
-            }}
-          >
-            Training expenditure
-          </button>
-        </div>
-
-        <div className="sidebar-footer">
-          <div className="user-avatar">M</div>
 
           <div>
-            <strong>My Workspace</strong>
-            <small>AI Research Assistant</small>
+            <h1>AI Smart Investigator</h1>
+            <p>
+              Search Documents • Calculate • Explore the Web
+            </p>
           </div>
+
         </div>
 
-      </aside>
+        <nav className="header-navigation">
 
-      {/* Main Content */}
-      <main className="main-content">
-
-        <header className="topbar">
-          <button className="menu-button">
-            <Menu />
+          <button
+            className={activePage === 'investigation' ? 'nav-active' : ''}
+            onClick={() => setActivePage('investigation')}
+          >
+            <Home size={19} />
+            Home
           </button>
 
-          <span>
-            {activePage === 'investigation'
-              ? 'AI Smart Investigator'
-              : 'Document Management'}
-          </span>
-        </header>
+          <button
+            className={activePage === 'documents' ? 'nav-active' : ''}
+            onClick={() => {
+              setActivePage('documents');
+              fetchDocuments();
+            }}
+          >
+            <FileText size={19} />
+            Documents
+          </button>
 
-        {/* Investigation Chat Page */}
-        {activePage === 'investigation' && (
-          <section className="chat-page">
+          <button
+            className={activePage === 'about' ? 'nav-active' : ''}
+            onClick={() => setActivePage('about')}
+          >
+            <Settings size={19} />
+            About
+          </button>
 
-            {/* Welcome screen */}
-            {messages.length === 0 && (
-              <div className="chat-welcome">
+          <button
+            className="nav-new-chat"
+            onClick={handleNewChat}
+          >
+            <Plus size={19} />
+            New Chat
+          </button>
 
-                <div className="welcome-icon">
-                  <Sparkles size={30} />
+        </nav>
+      </header>
+
+      {/* MAIN BODY */}
+      <div className="main-layout">
+
+        {/* LEFT KNOWLEDGE BASE */}
+        <aside className="knowledge-sidebar">
+
+          <div className="knowledge-heading">
+            <h2>Your Knowledge Base</h2>
+
+            <p>
+              <CheckCircle size={22} />
+
+              {documentsLoading
+                ? 'Loading documents...'
+                : `${documents.length} documents loaded`}
+            </p>
+          </div>
+
+          {/* Uploaded documents */}
+          <div className="sidebar-document-list">
+
+            {documents.length === 0 && !documentsLoading && (
+              <p className="empty-documents">
+                No documents uploaded yet.
+              </p>
+            )}
+
+            {documents.map(doc => (
+              <div className="sidebar-document" key={doc.id}>
+
+                <div className="pdf-icon">
+                  <FileText size={25} />
                 </div>
 
-                <h1>AI Smart Investigator</h1>
+                <div className="sidebar-document-info">
+                  <strong>{doc.title}</strong>
 
-                <p>
-                  Search your documents, perform calculations
-                  and explore current information online.
-                </p>
-
-                <div className="welcome-tools">
-                  <div>
-                    <FileText />
-                    <span>Knowledge Base</span>
-                  </div>
-
-                  <div>
-                    <Calculator />
-                    <span>Calculator</span>
-                  </div>
-
-                  <div>
-                    <Globe />
-                    <span>Web Search</span>
-                  </div>
+                  <small>
+                    {doc.file?.split('.').pop()?.toUpperCase() || 'Document'}
+                  </small>
                 </div>
 
               </div>
-            )}
+            ))}
 
-            {/* Conversation */}
-            <div className="chat-messages">
+          </div>
 
-              {messages.map((message, index) => (
-                <div
-                  className={`chat-message ${
-                    message.role === 'user'
-                      ? 'user-message'
-                      : 'assistant-message'
-                  }`}
-                  key={index}
-                >
+          {/* Upload documents */}
+          <button
+            className="upload-documents-button"
+            onClick={() => {
+              setActivePage('documents');
+              fetchDocuments();
+            }}
+          >
+            <Plus size={20} />
+            Upload Documents
+          </button>
 
-                  <div className="message-avatar">
-                    {message.role === 'user'
-                      ? <User size={19} />
-                      : <Bot size={19} />}
+          {/* Example questions */}
+          <div className="sidebar-examples">
+
+            <h3>
+              <Lightbulb size={22} />
+              Try These Examples
+            </h3>
+
+            {suggestions.map(item => (
+              <button
+                key={item.title}
+                disabled={loading}
+                onClick={() => {
+                  setActivePage('investigation');
+                  handleInvestigate(item.question);
+                }}
+              >
+                {item.title}
+              </button>
+            ))}
+
+          </div>
+
+        </aside>
+
+        {/* RIGHT MAIN AREA */}
+        <main className="main-content">
+
+          {/* INVESTIGATION PAGE */}
+          {activePage === 'investigation' && (
+
+            <section className="chat-page">
+
+              <div className="chat-messages">
+
+                {/* Welcome screen */}
+                {messages.length === 0 && (
+                  <div className="chat-welcome">
+
+                    <div className="welcome-icon">
+                      <Bot size={40} />
+                    </div>
+
+                    <h2>
+                      Welcome to AI Smart Investigator
+                    </h2>
+
+                    <p>
+                      Search your documents, calculate values
+                      and explore current information online.
+                    </p>
+
                   </div>
+                )}
 
-                  <div className="message-content">
-                    {message.role === 'user'
-                      ? <p>{message.content}</p>
-                      : renderAssistantResponse(message.data)}
+                {/* Conversation */}
+                {messages.map((message, index) => (
+                  <div
+                    className={`chat-message ${
+                      message.role === 'user'
+                        ? 'user-message'
+                        : 'assistant-message'
+                    }`}
+                    key={index}
+                  >
+
+                    <div className="message-avatar">
+                      {message.role === 'user'
+                        ? <User size={22} />
+                        : <Bot size={25} />}
+                    </div>
+
+                    <div className="message-content">
+
+                      {message.role === 'user'
+                        ? <p>{message.content}</p>
+                        : renderAssistantResponse(message.data)}
+
+                    </div>
+
                   </div>
+                ))}
 
-                </div>
-              ))}
+                {/* Loading */}
+                {loading && (
+                  <div className="chat-message assistant-message">
 
-              {/* Loading indicator */}
-              {loading && (
-                <div className="chat-message assistant-message">
+                    <div className="message-avatar">
+                      <Bot size={24} />
+                    </div>
 
-                  <div className="message-avatar">
-                    <Bot size={19} />
+                    <div className="loading-message">
+                      <LoaderCircle size={19} />
+                      Investigating your question...
+                    </div>
+
                   </div>
+                )}
 
-                  <div className="loading-message">
-                    <LoaderCircle size={18} />
-                    Investigating your question...
-                  </div>
+                <div ref={messagesEndRef} />
 
+              </div>
+
+              {/* Error */}
+              {error && (
+                <div className="error-message">
+                  {error}
                 </div>
               )}
 
-              <div ref={messagesEndRef} />
+              {/* Upload status */}
+              {uploadMessage && (
+                <div className="upload-status">
+                  <span>{uploadMessage}</span>
+
+                  <button onClick={() => setUploadMessage('')}>
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
+
+              {/* CHAT INPUT */}
+              <div className="chat-input-container">
+
+                <div className="chat-input-box">
+
+                  {/* Paperclip upload button */}
+                  <button
+                    type="button"
+                    className="attachment-button"
+                    title="Upload a document"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploading}
+                  >
+                    {uploading
+                      ? <LoaderCircle size={21} />
+                      : <Paperclip size={21} />}
+                  </button>
+
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    accept=".pdf,.docx,.txt"
+                    hidden
+                    onChange={handleFileUpload}
+                  />
+
+                  <textarea
+                    value={question}
+                    onChange={e => setQuestion(e.target.value)}
+                    placeholder="Ask anything... (e.g., calculate something, search for latest news)"
+                    rows={1}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        handleInvestigate();
+                      }
+                    }}
+                  />
+
+                  <button
+                    className="send-button"
+                    onClick={() => handleInvestigate()}
+                    disabled={loading || !question.trim()}
+                  >
+                    {loading
+                      ? <LoaderCircle size={21} />
+                      : <ArrowUp size={23} />}
+                  </button>
+
+                </div>
+
+              </div>
+
+            </section>
+          )}
+
+          {/* DOCUMENT MANAGEMENT */}
+          {activePage === 'documents' && (
+            <Documents />
+          )}
+
+          {/* ABOUT PAGE */}
+          {activePage === 'about' && (
+
+            <div className="about-page">
+
+              <h2>About AI Smart Investigator</h2>
+
+              <p>
+                An intelligent research assistant that combines
+                document search, calculations and web search.
+              </p>
+
+              <div>
+                <FileText />
+                <h3>Knowledge Base</h3>
+                <p>
+                  Search information from uploaded documents.
+                </p>
+              </div>
+
+              <div>
+                <Calculator />
+                <h3>Calculator</h3>
+                <p>
+                  Perform calculations and numerical comparisons.
+                </p>
+              </div>
+
+              <div>
+                <Globe />
+                <h3>Web Search</h3>
+                <p>
+                  Explore current information from the web.
+                </p>
+              </div>
 
             </div>
+          )}
 
-            {/* Error */}
-            {error && (
-              <div className="error-message">
-                {error}
-              </div>
-            )}
+        </main>
 
-            {/* Message Input */}
-            <div className="chat-input-container">
-
-              <div className="chat-input-box">
-
-                <Paperclip size={19} />
-
-                <textarea
-                  value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
-                  placeholder="Ask anything... calculate something, search documents or find latest news."
-                  rows={1}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      handleInvestigate();
-                    }
-                  }}
-                />
-
-                <button
-                  className="send-button"
-                  onClick={() => handleInvestigate()}
-                  disabled={loading || !question.trim()}
-                >
-                  {loading
-                    ? <LoaderCircle size={20} />
-                    : <ArrowUp size={20} />}
-                </button>
-
-              </div>
-
-              <small>
-                AI Smart Investigator can use your documents,
-                calculator and web search.
-              </small>
-
-            </div>
-
-          </section>
-        )}
-
-        {/* Documents Page */}
-        {activePage === 'documents' && <Documents />}
-
-      </main>
-
+      </div>
     </div>
   );
 }
